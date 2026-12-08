@@ -132,3 +132,4 @@ html[data-theme="light"]{--sev0:#0E9F6E;--sev1:#B25E00;--sev2:#C2410C;--sev3:#BE
 .opt input[type=checkbox]{width:20px;height:20px;padding:0;border:0;background:none;flex:none}
 
 dialog{margin:auto}
+.gps-msg{text-align:left;line-height:1.5;margin:6px 2px}.gps-msg[data-err="1"]{color:var(--sev2)}

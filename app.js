@@ -283,18 +283,36 @@ async function initNotify() {
 $('refreshBtn').onclick = load;
 
 /* ---------- location ---------- */
+// คืน { ok:true } หรือ { ok:false, code } — code: 'unsupported' | 'denied' | 'unavailable' | 'timeout' | 'insecure'
 function gps() {
   return new Promise(res => {
-    if (!navigator.geolocation) return res(false);
+    if (!window.isSecureContext) return res({ ok: false, code: 'insecure' });
+    if (!navigator.geolocation) return res({ ok: false, code: 'unsupported' });
     navigator.geolocation.getCurrentPosition(p => {
       loc = { lat: +p.coords.latitude.toFixed(3), lon: +p.coords.longitude.toFixed(3), name: 'ตำแหน่งของฉัน', gps: true };
-      localStorage.setItem('loc', JSON.stringify(loc)); res(true);
-    }, () => res(false), { timeout: 8000, maximumAge: 600e3 });
+      localStorage.setItem('loc', JSON.stringify(loc)); res({ ok: true });
+    }, e => res({ ok: false, code: e.code === 1 ? 'denied' : e.code === 3 ? 'timeout' : 'unavailable' }),
+    { timeout: 15000, maximumAge: 600e3, enableHighAccuracy: false });
   });
 }
+const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
+const GPS_HELP = {
+  denied: IOS ? 'ไม่ได้รับอนุญาตให้ใช้ตำแหน่ง — เปิดที่ ตั้งค่า › ความเป็นส่วนตัวและความปลอดภัย › บริการหาตำแหน่ง แล้วเลือกเบราว์เซอร์ที่ใช้เป็น "ขณะใช้แอป" จากนั้นรีเฟรชหน้านี้ หรือค้นหาเมืองด้านบนแทน'
+              : 'ไม่ได้รับอนุญาตให้ใช้ตำแหน่ง — กดไอคอนล็อกข้างที่อยู่เว็บ แล้วอนุญาต "ตำแหน่ง" จากนั้นลองใหม่ หรือค้นหาเมืองด้านบนแทน',
+  timeout: 'หาตำแหน่งไม่ทันเวลา — ลองออกไปที่โล่งหรือเปิด Wi-Fi/GPS แล้วกดใหม่ หรือค้นหาเมืองด้านบนแทน',
+  unavailable: 'ยังหาตำแหน่งไม่ได้ในตอนนี้ — ตรวจว่าเปิดบริการหาตำแหน่งของเครื่องแล้ว หรือค้นหาเมืองด้านบนแทน',
+  unsupported: 'เบราว์เซอร์นี้ไม่รองรับการหาตำแหน่ง — ค้นหาเมืองด้านบนแทน',
+  insecure: 'ต้องเปิดผ่าน https เพื่อใช้ตำแหน่ง — ค้นหาเมืองด้านบนแทน'
+};
 const dlg = $('dlg');
 $('locBtn').onclick = () => dlg.showModal();
-$('gpsBtn').onclick = async () => { if (await gps()) { dlg.close(); load(); syncPush(); } else alert('ไม่สามารถเข้าถึงตำแหน่งได้'); };
+$('gpsBtn').onclick = async () => {
+  const msg = $('gpsMsg'); msg.textContent = 'กำลังหาตำแหน่ง…'; msg.dataset.err = '';
+  const r = await gps();
+  if (r.ok) { msg.textContent = ''; dlg.close(); load(); syncPush(); }
+  else { msg.textContent = GPS_HELP[r.code]; msg.dataset.err = '1'; $('q').focus(); }
+};
+dlg.addEventListener('close', () => { $('gpsMsg').textContent = ''; });
 let tm;
 $('q').oninput = e => {
   clearTimeout(tm);
