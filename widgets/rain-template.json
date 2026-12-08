@@ -1,0 +1,77 @@
+{
+  "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+  "type": "AdaptiveCard",
+  "version": "1.5",
+  "body": [
+    {
+      "type": "TextBlock",
+      "text": "${headline}",
+      "size": "ExtraLarge",
+      "weight": "Bolder",
+      "wrap": true
+    },
+    {
+      "type": "TextBlock",
+      "text": "${sub}",
+      "isSubtle": true,
+      "spacing": "None",
+      "wrap": true
+    },
+    {
+      "type": "ColumnSet",
+      "spacing": "Medium",
+      "columns": [
+        {
+          "type": "Column",
+          "width": "auto",
+          "items": [
+            {
+              "type": "TextBlock",
+              "text": "${temp}°",
+              "size": "Large"
+            },
+            {
+              "type": "TextBlock",
+              "text": "${cond}",
+              "isSubtle": true,
+              "spacing": "None",
+              "size": "Small"
+            }
+          ]
+        },
+        {
+          "type": "Column",
+          "width": "stretch",
+          "items": [
+            {
+              "type": "TextBlock",
+              "text": "PM2.5 ${pm25}",
+              "size": "Large",
+              "horizontalAlignment": "Right"
+            },
+            {
+              "type": "TextBlock",
+              "text": "${pmLevel}",
+              "isSubtle": true,
+              "spacing": "None",
+              "size": "Small",
+              "horizontalAlignment": "Right"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "TextBlock",
+      "text": "${alert}",
+      "color": "Attention",
+      "wrap": true,
+      "spacing": "Medium",
+      "isVisible": "${alert != ''}"
+    }
+  ],
+  "selectAction": {
+    "type": "Action.Execute",
+    "verb": "open"
+  }
+}

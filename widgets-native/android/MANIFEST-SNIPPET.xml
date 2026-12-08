@@ -1,0 +1,6 @@
+<!-- ใส่ใน <application> ของ AndroidManifest.xml และเพิ่ม <uses-permission android:name="android.permission.INTERNET"/> -->
+<receiver android:name="th.rainnow.widget.RainWidgetProvider" android:exported="false">
+    <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+    <meta-data android:name="android.appwidget.provider" android:resource="@xml/rain_widget_info" />
+</receiver>
+<!-- strings.xml:  <string name="widget_desc">นับถอยหลังฝนตก PM2.5 และเตือนภัย</string> -->

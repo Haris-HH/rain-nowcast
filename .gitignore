@@ -1,0 +1,7 @@
+node_modules
+vapid.json
+subs.json
+.vercel
+.env*
+
+.vercel

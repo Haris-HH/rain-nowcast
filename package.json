@@ -1,0 +1,1 @@
+{ "name": "rain-nowcast", "version": "1.0.0", "private": true, "scripts": { "start": "node serve.js" }, "dependencies": { "web-push": "^3.6.7" } }

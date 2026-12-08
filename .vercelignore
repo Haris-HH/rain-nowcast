@@ -1,0 +1,8 @@
+# ไม่อัปโหลดขึ้น Vercel (มีความลับ / ใช้เฉพาะเครื่อง)
+node_modules
+vapid.json
+subs.json
+serve.js
+.claude
+widgets-native
+DEPLOY.md

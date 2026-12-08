@@ -1,0 +1,58 @@
+{
+  "name": "Rain Nowcast – ฝนจะตกอีกกี่นาที",
+  "short_name": "RainNow",
+  "description": "พยากรณ์ฝนเรียลไทม์ บอกเป็นนาทีว่าฝนจะตกเมื่อไหร่",
+  "lang": "th",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#070B1A",
+  "theme_color": "#070B1A",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "widgets": [
+    {
+      "name": "ฝนจะตกอีกกี่นาที",
+      "short_name": "RainNow",
+      "description": "นับถอยหลังฝนตก พร้อม PM2.5 และเตือนภัย",
+      "tag": "rain-now",
+      "ms_ac_template": "widgets/rain-template.json",
+      "data": "/api/widget?lat=13.756&lon=100.502",
+      "type": "application/json",
+      "auth": false,
+      "update": 900,
+      "screenshots": [
+        {
+          "src": "widgets/preview.png",
+          "sizes": "387x387",
+          "label": "ตัวอย่าง widget"
+        }
+      ],
+      "icons": [
+        {
+          "src": "icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    }
+  ]
+}
