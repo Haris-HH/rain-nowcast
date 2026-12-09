@@ -25,31 +25,37 @@
     _meta = { t: Date.now(), v: await r.json() }; return _meta.v;
   }
 
-  const tiles = new Map();                   // path|x|y -> Promise<Uint8ClampedArray|null>
+  // Node: ตั้ง decoder (arrayBuffer PNG → RGBA 256×256) เพราะไม่มี createImageBitmap/OffscreenCanvas
+  let decoder = null;
+  const setDecoder = fn => { decoder = fn; tiles.clear(); };
+  const FAIL = { fail: true };               // โหลดไม่สำเร็จ ≠ "ไม่มีฝน" (ห้ามนับเป็นท้องฟ้าโล่ง)
+  const tiles = new Map();                   // path|x|y -> Promise<RGBA|null|FAIL>
   function tile(host, path, tx, ty) {
     const k = path + '|' + tx + '|' + ty;
     if (!tiles.has(k)) {
       tiles.set(k, (async () => {
         if (tx < 0 || ty < 0 || tx >= N || ty >= N) return null;
-        const r = await fetch(`${host}${path}/256/${Z}/${tx}/${ty}/0/0_0.png`, { mode: 'cors' });
-        if (!r.ok) return null;
+        const r = await fetch(`${host}${path}/256/${Z}/${tx}/${ty}/0/0_0.png`, decoder ? undefined : { mode: 'cors' });
+        if (!r.ok) throw new Error('tile ' + r.status);
+        if (decoder) return decoder(await r.arrayBuffer());
         const bm = await createImageBitmap(await r.blob());
         const c = new OffscreenCanvas(256, 256), g = c.getContext('2d', { willReadFrequently: true });
         g.drawImage(bm, 0, 0); return g.getImageData(0, 0, 256, 256).data;
-      })().catch(() => null));
+      })().catch(() => { tiles.delete(k); return FAIL; }));
       if (tiles.size > 120) tiles.delete(tiles.keys().next().value);
     }
     return tiles.get(k);
   }
 
   // ตัดหน้าต่าง WIN×WIN (RGBA) รอบจุดศูนย์กลาง c จากกระเบื้อง 1–4 แผ่น
-  async function windowOf(host, path, c) {
+  async function windowOf(host, path, c, strict) {
     const x0 = Math.round(c.x - WIN / 2), y0 = Math.round(c.y - WIN / 2), out = new Uint8ClampedArray(WIN * WIN * 4);
     const jobs = [];
     for (let ty = Math.floor(y0 / 256); ty <= Math.floor((y0 + WIN - 1) / 256); ty++)
       for (let tx = Math.floor(x0 / 256); tx <= Math.floor((x0 + WIN - 1) / 256); tx++)
         jobs.push(tile(host, path, tx, ty).then(d => ({ d, tx, ty })));
     for (const { d, tx, ty } of await Promise.all(jobs)) {
+      if (d === FAIL) { if (strict) throw new Error('radar tile unavailable'); continue; }
       if (!d) continue;
       for (let y = 0; y < WIN; y++) {
         const gy = y0 + y - ty * 256; if (gy < 0 || gy > 255) continue;
@@ -102,10 +108,10 @@
     const back = opt.back || BACK, minScore = opt.minScore ?? 0.3, pct = opt.pct ?? 0.1, pass = opt.pass ?? 2;
     if (past.length < back + 1) throw new Error('not enough radar frames');
     const c = toWorld(lat, lon), host = m.host;
-    const use = past.slice(-Math.max(FRAMES, back + 1));
-    const wins = await Promise.all(use.map(f => windowOf(host, f.path, c)));
+    const use = opt.lite ? [past[past.length - 1 - back], past[past.length - 1]] : past.slice(-Math.max(FRAMES, back + 1));
+    const wins = await Promise.all(use.map(f => windowOf(host, f.path, c, opt.strict)));
     const frames = use.map((f, i) => ({ time: f.time * 1000, data: wins[i] }));
-    const L = frames[frames.length - 1], Ef = frames[frames.length - 1 - back];
+    const L = frames[frames.length - 1], Ef = opt.lite ? frames[0] : frames[frames.length - 1 - back];
     const cx = WIN / 2, cy = WIN / 2, kpp = kmPerPx(lat);
 
     // ฝนที่ตำแหน่งคุณตอนนี้ (รัศมี ~3 px ≈ 3.6 กม.)
@@ -223,5 +229,7 @@
     return { pct: Math.round(p * 100), level: p >= .5 ? 'high' : p >= .1 ? 'mid' : 'low', why };
   }
 
-  return { analyse, drawFrame, compass, kmPerPx, outlook, _t: { match, coarse, M, WIN } };
+  const latest = async () => { const m = await meta(), p = (m.radar && m.radar.past) || []; return p.length ? p[p.length - 1].time * 1000 : null; };
+
+  return { analyse, drawFrame, compass, kmPerPx, outlook, setDecoder, latest, _t: { match, coarse, M, WIN } };
 });

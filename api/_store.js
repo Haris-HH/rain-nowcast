@@ -13,6 +13,7 @@ async function cmd(args) {
 const parse = v => { try { return JSON.parse(v); } catch { return null; } };
 
 module.exports = {
+  cmd,
   configured: () => !!(URL_ && TOKEN),
   async all() { const r = (await cmd(['HGETALL', 'subs'])) || []; const out = []; for (let i = 1; i < r.length; i += 2) { const s = parse(r[i]); if (s) out.push(s); } return out; },
   async get(ep) { const v = await cmd(['HGET', 'subs', ep]); return v ? parse(v) : null; },

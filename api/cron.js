@@ -2,6 +2,7 @@
 // ตรวจฝนทุกครั้ง · ตรวจภัยพิบัติเมื่อผ่านไป ≥ 20 นาที
 const P = require('../push-lib.js');
 const store = require('./_store.js');
+const { collect } = require('./_collect.js');
 const HAZ_EVERY = 20 * 60e3;
 
 module.exports = async (req, res) => {
@@ -24,5 +25,9 @@ module.exports = async (req, res) => {
     } catch {}
   };
   for (let i = 0; i < subs.length; i += 10) await Promise.all(subs.slice(i, i + 10).map(handle));
-  res.status(200).json({ subs: subs.length, sent, removed });
+  // เก็บค่าที่เรดาร์ทำนายไว้ฟิตโมเดลภายหลัง — ไม่ให้กระทบการส่ง push (จำกัดเวลา + กัน error)
+  let radar;
+  try { radar = await Promise.race([collect(store), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 25e3))]); }
+  catch (e) { radar = { error: String((e && e.message) || e).slice(0, 80) }; }
+  res.status(200).json({ subs: subs.length, sent, removed, radar });
 };

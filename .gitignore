@@ -11,3 +11,6 @@ widgets-native/android/.gradle
 widgets-native/android/build
 widgets-native/android/app/build
 widgets-native/android/local.properties
+
+# ไฟล์ทดสอบ replay ของ refit
+scripts/.replay-log.jsonl
