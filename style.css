@@ -133,3 +133,10 @@ html[data-theme="light"]{--sev0:#0E9F6E;--sev1:#B25E00;--sev2:#C2410C;--sev3:#BE
 
 dialog{margin:auto}
 .gps-msg{text-align:left;line-height:1.5;margin:6px 2px}.gps-msg[data-err="1"]{color:var(--sev2)}
+
+/* ---------- radar card ---------- */
+.radar-wrap{display:grid;place-items:center}
+#radarCv{width:min(100%,360px);aspect-ratio:1;border-radius:50%;border:1px solid var(--line);background:#071329;
+  box-shadow:0 0 0 6px color-mix(in srgb,var(--accent) 8%,transparent),0 12px 40px -12px rgba(0,0,0,.5)}
+.radar-line{margin-top:12px;line-height:1.5;font-size:.95rem;text-align:center}
+#radarCard .foot a{color:var(--accent)}

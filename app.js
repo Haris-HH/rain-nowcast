@@ -1,6 +1,5 @@
 'use strict';
 const $ = id => document.getElementById(id);
-const RAIN_MM = 0.05;         // มม./15 นาที ที่ถือว่า "ฝนตก" (ตรงกับค่า 0.1 ที่กราฟแสดงหลังปัดเศษ)
 const REFRESH_MS = 5 * 60e3;
 let loc = JSON.parse(localStorage.getItem('loc') || 'null');
 if (loc && loc.name === 'ตำแหน่งของฉัน') loc.gps = true;   // ค่าเก่าจากเวอร์ชันก่อน
@@ -41,7 +40,7 @@ const level = mm => mm >= 4 ? 'ตกหนักมาก' : mm >= 1.5 ? 'ต�
 /* ---------- data ---------- */
 async function load() {
   if (!loc) return;
-  showPlace(); loadHazards();
+  showPlace(); loadHazards(); loadRadar();
   const u = new URL('https://api.open-meteo.com/v1/forecast');
   u.search = new URLSearchParams({
     latitude: loc.lat, longitude: loc.lon, timeformat: 'unixtime', timezone: 'auto',
@@ -66,8 +65,8 @@ const analyse = () => Core.nowcast(slots(), data.current.precipitation, Date.now
 
 /* ---------- render ---------- */
 function render() {
-  const c = data.current, a = analyse();
-  mode = a.mode; target = a.at || a.until || null;
+  const c = data.current, a = fuse(analyse());
+  mode = a.mode; target = a.at || a.until || null; fusedMm = a.mm || 0; fusedNote = a.note || ''; radarOnly = !!a.radarOnly;
   document.body.dataset.state = a.mode === 'later' ? 'clear' : a.mode;
   document.body.dataset.day = c.is_day;
   intensity = a.mode === 'rain' ? Math.min(1, .35 + a.mm / 4) : a.mode === 'soon' ? .08 : 0;
@@ -116,7 +115,12 @@ function tick() {
   };
   if (mode === 'rain') {
     set('ตอนนี้', 'ฝนกำลังตก', '');
-    const mm = analyse().mm;
+    const mm = fusedMm;
+    if (radarOnly) {   // เรดาร์เห็นฝน แต่แบบจำลองว่าแห้ง → ไม่รู้ความแรง/เวลาหยุด ห้ามเดา
+      showWord('ฝนตก'); $('eyebrow').textContent = 'ตอนนี้';
+      $('sub').textContent = (rd.heavy ? 'เรดาร์เห็นฝนแรง' : 'เรดาร์เห็นฝนเหนือตำแหน่งคุณ') + ' · แบบจำลองยังไม่เห็นฝน จึงบอกเวลาหยุดไม่ได้';
+      return;
+    }
     if (target) { showTime(target - now); $('sub').textContent = `${level(mm)} · คาดว่าฝนหยุดใน ${fmtThai(target - now)}`; }
     else { showWord('ฝนตก'); $('sub').textContent = `${level(mm)} · ยังไม่มีสัญญาณว่าฝนจะหยุดใน 7 ชม.`; }
     $('eyebrow').textContent = 'ฝนจะหยุดใน';
@@ -126,15 +130,65 @@ function tick() {
     showTime(left);
     $('eyebrow').textContent = 'ฝนจะตกใน';
     $('headline').textContent = mode === 'soon' ? 'เตรียมร่ม! ฝนกำลังมา' : 'ยังมีเวลา แต่ฝนกำลังจะมา';
-    $('sub').textContent = 'ประมาณ ' + new Date(target).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }) + ' น. (±15 นาที)';
+    $('sub').textContent = 'ประมาณ ' + new Date(target).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }) + ' น. · ประมาณการ เวลาคลาดได้หลายสิบนาที';
+    if (fusedNote) $('sub').textContent += ' · ' + fusedNote;
     maybeNotify(left);
   } else {
     showWord('ไม่มีฝน');
     $('eyebrow').textContent = 'ใน 7 ชั่วโมงข้างหน้า';
-    $('headline').textContent = 'ฟ้าโปร่ง ออกไปได้เลย';
+    $('headline').textContent = analyse().drizzle ? 'ไม่มีฝนที่ต้องกังวล' : 'ฟ้าโปร่ง ออกไปได้เลย';
     $('sub').textContent = WMO(data.current.weather_code)[1];
   }
+  if (mode === 'rain' && fusedNote) $('sub').textContent += ' · ' + fusedNote;
 }
+/* ---------- radar: ตรวจยืนยัน/เสริมแบบจำลอง ---------- */
+let rd = null, fusedMm = 0, fusedNote = '', radarOnly = false;
+// กฎรวมผล (ตั้งใจให้เรียบง่าย): เรดาร์ "เห็นฝนที่ตัวคุณ" ชนะแบบจำลอง · เรดาร์เห็นกลุ่มฝนกำลังเข้าใกล้ + แบบจำลองว่าแห้ง → เตือนเร็วขึ้น
+function fuse(a) {
+  if (!rd) return a;
+  if (rd.rainingNow && a.mode !== 'rain')
+    return { mode: 'rain', mm: 0, until: null, radarOnly: true };
+  if (rd.etaAt && rd.etaMin <= 90 && (a.mode === 'clear' || (a.mode === 'later' && rd.etaAt < a.at - 20 * 60e3)))
+    return { mode: rd.etaMin <= 30 ? 'soon' : 'later', at: rd.etaAt, mm: a.mm || 0, note: 'เรดาร์เห็นกลุ่มฝนเคลื่อนเข้ามา' };
+  if (a.mode === 'rain' && !rd.rainingNow && (rd.nearestKm == null || rd.nearestKm > 30))
+    return Object.assign({}, a, { note: 'เรดาร์ยังไม่เห็นฝนใกล้คุณ (แบบจำลองอาจเกินจริง หรืออยู่นอกเขตเรดาร์)' });
+  return a;
+}
+let radarTimer = 0, radarLoading = false;
+async function loadRadar() {
+  if (!loc || !window.Radar || radarLoading) return;
+  radarLoading = true;
+  try { rd = await Radar.analyse(loc.lat, loc.lon); } catch { rd = null; }
+  radarLoading = false;
+  renderRadar();
+  if (data) render();
+}
+function renderRadar() {
+  const line = $('radarLine'), cv = $('radarCv');
+  clearInterval(radarTimer);
+  if (!rd) { line.textContent = 'โหลดเรดาร์ไม่ได้ในตอนนี้ — ใช้แบบจำลองอย่างเดียว'; $('radarTime').textContent = ''; return; }
+  const age = Math.round((Date.now() - rd.frameTime) / 60e3);
+  $('radarTime').textContent = 'ภาพล่าสุด ' + new Date(rd.frameTime).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }) + ' น. (อายุ ~' + age + ' นาที)';
+  let msg;
+  if (rd.rainingNow) msg = (rd.heavy ? 'เรดาร์เห็นฝนแรงเหนือตำแหน่งคุณ' : 'เรดาร์เห็นฝนเหนือตำแหน่งคุณ');
+  else if (rd.etaMin != null && rd.motion) msg = `กลุ่มฝนเคลื่อนจากทาง${rd.motion.from} ~${rd.motion.speedKmh} กม./ชม. คาดถึงคุณใน ~${rd.etaMin} นาที (เดาจากการเคลื่อนที่ ไม่ใช่พยากรณ์)`;
+  else if (rd.motion && rd.motion.speedKmh < 3 && rd.nearestKm != null) msg = `ยังไม่มีฝนเหนือคุณ · ฝนใกล้สุด ~${Math.round(rd.nearestKm)} กม. และแทบไม่เคลื่อนที่`;
+  else if (rd.motion && rd.nearestKm != null) msg =`ยังไม่มีฝนเหนือคุณ · ฝนใกล้สุด ~${Math.round(rd.nearestKm)} กม. เคลื่อนจากทาง${rd.motion.from} ~${rd.motion.speedKmh} กม./ชม. แต่ไม่ได้มุ่งมาทางคุณ`;
+  else if (rd.nearestKm != null) msg = `ยังไม่มีฝนเหนือคุณ · ฝนใกล้สุด ~${Math.round(rd.nearestKm)} กม. (ประเมินทิศทางไม่ได้)`;
+  else msg = 'ไม่พบฝนในรัศมี ~75 กม. (หรืออยู่นอกเขตครอบคลุมของเรดาร์)';
+  line.textContent = msg;
+  const still = matchMedia('(prefers-reduced-motion:reduce)').matches, last = rd.frames.length - 1;
+  if (still) { Radar.drawFrame(cv, rd, last, null); return; }
+  let i = 0, t0 = performance.now();
+  const step = () => {
+    if (document.hidden) return;
+    Radar.drawFrame(cv, rd, i, ((performance.now() - t0) / 3500 % 1) * Math.PI * 2);
+    i = (i + 1) % rd.frames.length;
+  };
+  step(); radarTimer = setInterval(step, 450);
+}
+setInterval(loadRadar, 5 * 60e3);
+
 function fmtThai(ms) { const t = fmt(ms); return t.h ? `${t.h} ชม. ${t.m} นาที` : `${t.m} นาที`; }
 setInterval(tick, 1000);
 setInterval(load, REFRESH_MS);

@@ -4,7 +4,8 @@
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.Core = factory();
 })(typeof self !== 'undefined' ? self : this, function () {
-  const RAIN_MM = 0.05;
+  // เกณฑ์ "ฝนตก" = 0.3 มม./15 นาที (≈1.2 มม./ชม. ฝนเบาขึ้นไป) · ต่ำกว่านี้ถือเป็นละอองฝน ไม่นับเป็นฝนตก
+  const RAIN_MM = 0.3, DRIZZLE_MM = 0.05;
   const SEV = ['ปกติ', 'เฝ้าระวัง', 'เตือนภัย', 'อันตราย'];
 
   /* ---------- ฝน ---------- */
@@ -23,7 +24,8 @@
       const at = Math.max(nxt.start, now);
       return { mode: at - now < 20 * 60e3 ? 'soon' : 'later', at, mm: nxt.mm };
     }
-    return { mode: 'clear' };
+    const drizzle = future.some(s => s.start < now + 60 * 60e3 && s.mm >= DRIZZLE_MM) || (curPrecip || 0) >= DRIZZLE_MM;
+    return { mode: 'clear', drizzle };
   }
   const slotsOf = m => m.time.map((t, i) => ({ start: t * 1000, end: t * 1000 + 900e3, mm: m.precipitation[i] || 0 }));
 
@@ -121,9 +123,9 @@
     const d = fc.value, now = Date.now(), n = nowcast(slotsOf(d.minutely_15), d.current.precipitation, now);
     const mins = t => Math.max(0, Math.round((t - now) / 60e3));
     let headline, sub, minutes = null, eventAt = null;
-    if (n.mode === 'rain') { headline = 'ฝนกำลังตก'; eventAt = n.until; minutes = n.until ? mins(n.until) : null; sub = n.until ? `คาดว่าหยุดใน ${minutes} นาที` : 'ยังไม่มีสัญญาณว่าฝนจะหยุด'; }
-    else if (n.mode === 'soon' || n.mode === 'later') { eventAt = n.at; minutes = mins(n.at); headline = `ฝนตกใน ${minutes} นาที`; sub = 'เตรียมร่มไว้'; }
-    else { headline = 'ไม่มีฝน'; sub = 'ใน 7 ชั่วโมงข้างหน้า'; }
+    if (n.mode === 'rain') { headline = 'ฝนกำลังตก'; eventAt = n.until; minutes = n.until ? mins(n.until) : null; sub = n.until ? `ประมาณการ: หยุดใน ~${minutes} นาที` : 'ยังไม่มีสัญญาณว่าฝนจะหยุด'; }
+    else if (n.mode === 'soon' || n.mode === 'later') { eventAt = n.at; minutes = mins(n.at); headline = `ฝนอาจตกใน ~${minutes} นาที`; sub = 'ประมาณการจากแบบจำลอง เวลาคลาดได้'; }
+    else { headline = 'ไม่มีฝน'; sub = n.drizzle ? 'อาจมีละอองฝนบาง ๆ' : 'ใน 7 ชั่วโมงข้างหน้า'; }
     const pm = aq.status === 'fulfilled' ? aq.value.current.pm2_5 : null;
     const pml = pm != null ? pmLevel(pm) : null;
     const eq = feed.status === 'fulfilled' ? quakes(feed.value, lat, lon).top : null;
@@ -138,5 +140,5 @@
     };
   }
 
-  return { RAIN_MM, SEV, nowcast, slotsOf, pmLevel, PM_BANDS, km, quakeSev, quakes, flood, hazards, widget };
+  return { RAIN_MM, DRIZZLE_MM, SEV, nowcast, slotsOf, pmLevel, PM_BANDS, km, quakeSev, quakes, flood, hazards, widget };
 });

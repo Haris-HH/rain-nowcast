@@ -44,6 +44,13 @@
     <div class="axis"><span>ตอนนี้</span><span>+2 ชม.</span><span>+4 ชม.</span><span>+6 ชม.</span></div>
   </section>
 
+  <section class="card" id="radarCard">
+    <div class="card-h"><h2>เรดาร์ฝนรอบตัวคุณ</h2><span class="muted" id="radarTime"></span></div>
+    <div class="radar-wrap"><canvas id="radarCv" width="480" height="480" role="img" aria-label="ภาพเรดาร์ฝนรอบตำแหน่งของคุณ ย้อนหลัง 1 ชั่วโมง"></canvas></div>
+    <p class="radar-line" id="radarLine">กำลังโหลดเรดาร์…</p>
+    <p class="muted foot">เรดาร์จริงย้อนหลัง ~1 ชม. (วงแหวน 25/50/75 กม.) · ทิศ/เวลาถึงคำนวณจากการเคลื่อนของกลุ่มฝน ไม่ใช่พยากรณ์ · ข้อมูล: <a href="https://www.rainviewer.com/" rel="noopener" target="_blank">RainViewer</a></p>
+  </section>
+
   <section class="grid">
     <div class="card stat"><span class="muted">อุณหภูมิ</span><strong id="temp">--°</strong><em id="feels"></em></div>
     <div class="card stat"><span class="muted">ความชื้น</span><strong id="hum">--%</strong><em id="cond"></em></div>
@@ -68,7 +75,7 @@
     <button id="refreshBtn" class="chip" data-ico="refresh">รีเฟรช</button>
     <button id="installBtn" class="chip" data-ico="download" hidden>ติดตั้งแอป</button>
     <p class="note" id="notifyNote"></p>
-    <p class="muted">ข้อมูล: Open-Meteo · ความละเอียด 15 นาที</p>
+    <p class="muted">ข้อมูลพยากรณ์: แบบจำลอง Open-Meteo (ไม่ใช่เรดาร์) ความละเอียด 15 นาที</p>
   </footer>
 </main>
 
@@ -97,6 +104,7 @@
 </dialog>
 
 <script src="core.js"></script>
+<script src="radar.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
