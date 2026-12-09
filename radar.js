@@ -121,14 +121,20 @@
 
     // ทิศ/ความเร็ว + ETA
     const mL = coarse(L.data), mE = coarse(Ef.data);
+    if (opt.crop) {   // ประเมินการเคลื่อนที่จากฝนรอบจุดนี้เท่านั้น (รัศมี crop cells ≈ crop×2.4 กม.)
+      for (let y = 0; y < M; y++) for (let x = 0; x < M; x++)
+        if (Math.hypot(x - M / 2, y - M / 2) > opt.crop) { mL[y * M + x] = 0; mE[y * M + x] = 0; }
+    }
+    const minCells = opt.minCells ?? 15;
     const nL = mL.reduce((a, b) => a + b, 0), nE = mE.reduce((a, b) => a + b, 0);
     const dtMin = (L.time - Ef.time) / 60e3;
     const out = { frameTime: L.time, frames, win: WIN, kmPerPx: kpp, rainingNow, heavy, nearestKm: isFinite(nearestKm) ? nearestKm : null,
       echoCells: nL, motion: null, etaAt: null, etaMin: null };
-    if (nL >= 15 && nE >= 15 && dtMin > 0) {
+    if (nL >= minCells && nE >= minCells && dtMin > 0) {
       const best = match(mE, mL, opt.maxShift || 14), moving = best.sx !== 0 || best.sy !== 0;
       const kmCell = kpp * DS, speed = Math.hypot(best.sx, best.sy) * kmCell / dtMin * 60;   // กม./ชม.
       out.match = +best.score.toFixed(2);
+      out.vraw = { sx: best.sx, sy: best.sy, score: best.score, dtMin };
       if (best.score >= minScore) {
         const heading = Math.atan2(best.sx, -best.sy) * 180 / Math.PI;            // ทิศที่เคลื่อนไป (องศาจากเหนือ)
         out.motion = { speedKmh: Math.round(speed), toDeg: Math.round((heading + 360) % 360), from: compass(heading + 180), confidence: best.score };
@@ -145,7 +151,31 @@
         }
       }
     }
+    out.feat = features(L.data, Ef.data, kpp, out.vraw);
     return out;
+  }
+
+  // ลักษณะของฝนรอบตำแหน่ง (ใช้ประเมินโอกาส): ความหนาแน่นในรัศมี 15/30/60 กม., การขยายตัวเทียบ ~30 นาทีก่อน,
+  // และความเร็วที่ศูนย์กลางฝนเคลื่อนเข้าหาตำแหน่ง (กม./ชม., + = เข้าหา)
+  function features(Ld, Ed, kpp, v) {
+    const R = [15, 30, 60].map(k => k / kpp), cx = WIN / 2, cy = WIN / 2;
+    const scan = d => {
+      const a = [0, 0, 0]; let sx = 0, sy = 0, sn = 0;
+      for (let y = 0; y < WIN; y++) for (let x = 0; x < WIN; x++) {
+        if (!echo(d, y * WIN + x)) continue;
+        const dd = Math.hypot(x - cx, y - cy);
+        for (let r = 0; r < 3; r++) if (dd <= R[r]) a[r]++;
+        if (dd <= R[2]) { sx += x; sy += y; sn++; }
+      }
+      return { c: a.map((n, r) => n / (Math.PI * R[r] * R[r])), cen: sn ? { x: sx / sn, y: sy / sn } : null };
+    };
+    const l = scan(Ld), e = scan(Ed);
+    let approach = 0;
+    if (v && l.cen) {
+      const ux = cx - l.cen.x, uy = cy - l.cen.y, un = Math.hypot(ux, uy) || 1;
+      approach = (v.sx * ux / un + v.sy * uy / un) * kpp * DS / v.dtMin * 60;
+    }
+    return { c15: l.c[0], c30: l.c[1], c60: l.c[2], d15: l.c[0] - e.c[0], d30: l.c[1] - e.c[1], d60: l.c[2] - e.c[2], approach, mscore: v ? v.score : 0 };
   }
 
   // ---- วาด "จอเรดาร์" บน canvas: เฟรมเคลื่อนไหว + วงระยะ + ตำแหน่งผู้ใช้ ----
@@ -171,17 +201,25 @@
     g.fillText(mins === 0 ? 'ล่าสุด' : `-${mins} น.`, 8, 8);
   }
 
-  /* โอกาสที่ฝนจะเข้าเหนือตำแหน่งภายใน 40 นาที — ปรับเทียบจาก hindcast (ดู hindcast.html)
-     ตัวอย่าง: เรดาร์จริงไทย 2 ชม. 1,316 เคส / 63 เคสที่ฝนมาถึง ณ 2026-12-09 → ช่วงเวลาเดียว ตัวเลขอาจเปลี่ยนตามฤดู/สภาพอากาศ
-     เส้นทางเดาจากการเคลื่อนที่ (มี ETA): 8/11 = 73% (CI 43–90%) · ฝนใกล้ ≤16 กม.: 48/333 ≈ 14% · 16–30 กม.: ~2–4% · >30 กม.: ~1–2% */
-  const CALIB = { eta: 0.7, near: 0.14, mid: 0.03, far: 0.01 };
+  /* โอกาสที่ฝนจะเข้าเหนือตำแหน่งภายใน 40 นาที — logistic regression บนผล hindcast (ดู hindcast.html)
+       z = w0 + w1·ln(ระยะฝนใกล้สุด กม.+1) + w2·ความหนาแน่น≤15กม.·4 + w3·≤30กม.·4 + w4·≤60กม.·4
+     ฟิตจากเรดาร์จริงไทย ~1,500 เคส (ฝนมาถึง 131) ณ 2026-12-09 — ช่วงเวลาเดียว เคสใกล้กันนับซ้ำ
+     ทดสอบกับภูมิภาคที่ไม่เคยเห็นตอนฟิต: AUC 0.851 (ตารางระยะแบบเดิม 0.816) และตัวเลขใกล้ความถี่จริง (ทำนาย 14%→จริง 13%, 53%→63%, 86%→81%; ช่วง 20–40% ต่ำไปเล็กน้อย จริง ~44%)
+     ลองเพิ่ม "การขยายตัว" และ "ทิศเข้าหา" แล้วแย่ลงจึงไม่ใช้ · ETA ไม่เพิ่มความแม่น จึงใช้เป็นตัวนับถอยหลัง/ขั้นต่ำ 60% เท่านั้น */
+  const W = [0.371, -1.039, 1.571, 0.466, 0.501];
   function outlook(r) {
-    if (!r || r.rainingNow) return null;
-    let p, why;
-    if (r.etaMin != null && r.etaMin <= 40) { p = CALIB.eta; why = 'กลุ่มฝนกำลังเคลื่อนเข้ามาทางคุณ'; }
-    else if (r.nearestKm != null && r.nearestKm <= 16) { p = CALIB.near; why = 'มีฝนอยู่ใกล้ ๆ แต่ยังไม่ชัดว่าจะมาทางคุณ'; }
-    else if (r.nearestKm != null && r.nearestKm <= 30) { p = CALIB.mid; why = 'ฝนอยู่ห่างพอสมควร'; }
-    else { p = CALIB.far; why = r.nearestKm == null ? 'ไม่พบฝนในรัศมีที่เรดาร์เห็น' : 'ฝนอยู่ไกล'; }
+    if (!r || r.rainingNow || !r.feat) return null;
+    const f = r.feat, near = r.nearestKm == null ? 75 : r.nearestKm;
+    const z = W[0] + W[1] * Math.log(near + 1) + W[2] * f.c15 * 4 + W[3] * f.c30 * 4 + W[4] * f.c60 * 4;
+    let p = 1 / (1 + Math.exp(-z)), why;
+    const eta = r.etaMin != null && r.etaMin <= 40;
+    if (eta) { p = Math.max(p, 0.6); why = 'กลุ่มฝนกำลังเคลื่อนเข้ามาทางคุณ'; }
+    else if (r.nearestKm == null) why = 'ไม่พบฝนในรัศมีที่เรดาร์เห็น';
+    else if (f.c15 >= 0.15) why = 'มีฝนหนาแน่นอยู่ใกล้ตำแหน่งคุณ';
+    else if (near <= 16) why = 'มีฝนอยู่ใกล้ ๆ แต่ยังไม่หนาแน่น';
+    else if (near <= 30) why = 'ฝนอยู่ห่างพอสมควร';
+    else why = 'ฝนอยู่ไกล';
+    p = Math.min(0.9, Math.max(0.01, p));
     return { pct: Math.round(p * 100), level: p >= .5 ? 'high' : p >= .1 ? 'mid' : 'low', why };
   }
 

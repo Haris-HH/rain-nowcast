@@ -35,14 +35,14 @@ $('go').onclick = async () => {
     const truth = cases.filter(c => c.t).length;
     out.push(`รันเมื่อ ${new Date().toLocaleString('th-TH')} · เฟรมล่าสุดของเรดาร์ ${new Date(((await (await fetch('https://api.rainviewer.com/public/weather-maps.json')).json()).radar.past.at(-1).time) * 1000).toLocaleString('th-TH')}`);
     out.push(`เคสทั้งหมด ${cases.length} · ฝนมาถึงภายใน ${H} นาที ${truth} เคส (${(100 * truth / Math.max(1, cases.length)).toFixed(1)}%)`, '');
-    out.push('— โอกาส (%) ที่ฝนเข้าเหนือจุดใน 40 นาที แยกตามสัญญาณ — (ใช้ปรับค่า CALIB ใน radar.js)');
+    out.push('— โอกาส (%) ที่ฝนเข้าเหนือจุดใน 40 นาที แยกตามสัญญาณ — (ตารางตรวจสอบแบบง่าย · โมเดลจริงคือ logistic ค่า W ใน radar.js ซึ่งฟิตจากตัวอย่างชุดใหญ่กว่า)');
     out.push(line('เรดาร์เดาเส้นทางเจอ (ETA ≤ 40 นาที)', r => r.eta != null && r.eta <= H));
     out.push(line('ไม่มี ETA · ฝนใกล้สุด ≤ 16 กม.', r => (r.eta == null || r.eta > H) && r.near <= 16));
     out.push(line('ไม่มี ETA · ฝนใกล้สุด 16–30 กม.', r => (r.eta == null || r.eta > H) && r.near > 16 && r.near <= 30));
     out.push(line('ไม่มี ETA · ฝนใกล้สุด > 30 กม.', r => (r.eta == null || r.eta > H) && r.near > 30));
     const hit = cases.filter(r => r.t && r.eta != null && r.eta <= H);
     if (hit.length) { const e = hit.map(r => r.eta - r.arrive); out.push('', `ความคลาดของ ETA ในเคสที่ทายถูก: เฉลี่ยสัมบูรณ์ ${(e.reduce((a, b) => a + Math.abs(b), 0) / e.length).toFixed(1)} นาที · ค่าเอนเอียง ${(e.reduce((a, b) => a + b, 0) / e.length).toFixed(1)} นาที (n=${e.length}; ความละเอียดเฟรม 10 นาที)`); }
-    out.push('', 'ผล ณ 2026-12-09 (อ้างอิง): ETA 73% (CI 43–90, n=11) · ≤16กม. ~14% · 16–30กม. ~2–4% · >30กม. ~1–2%');
+    out.push('', 'ผล ณ 2026-12-09 (อ้างอิง): ETA 73–83% (n=11–12, CI กว้าง) · ≤16กม. ~14% · 16–30กม. ~2–4% · >30กม. ~1–2%');
   } catch (e) { out.push('ผิดพลาด: ' + e.message); }
   $('out').textContent = out.join('\n'); $('st').textContent = 'เสร็จแล้ว'; $('go').disabled = false;
 };
