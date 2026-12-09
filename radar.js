@@ -95,14 +95,17 @@
   const DIRS = ['เหนือ', 'ตะวันออกเฉียงเหนือ', 'ตะวันออก', 'ตะวันออกเฉียงใต้', 'ใต้', 'ตะวันตกเฉียงใต้', 'ตะวันตก', 'ตะวันตกเฉียงเหนือ'];
   const compass = deg => DIRS[Math.round(((deg % 360) + 360) % 360 / 45) % 8];
 
-  async function analyse(lat, lon) {
-    const m = await meta(), past = (m.radar && m.radar.past) || [];
-    if (past.length < BACK + 1) throw new Error('not enough radar frames');
+  // opt (ใช้ทดสอบ/จูน): asOf = ย้อนไปวิเคราะห์ ณ เฟรมที่ n · back · minScore · pct · pass · maxShift
+  async function analyse(lat, lon, opt = {}) {
+    const m = await meta(), all = (m.radar && m.radar.past) || [];
+    const past = opt.asOf != null ? all.slice(0, opt.asOf + 1) : all;
+    const back = opt.back || BACK, minScore = opt.minScore ?? 0.3, pct = opt.pct ?? 0.1, pass = opt.pass ?? 2;
+    if (past.length < back + 1) throw new Error('not enough radar frames');
     const c = toWorld(lat, lon), host = m.host;
-    const use = past.slice(-FRAMES);
+    const use = past.slice(-Math.max(FRAMES, back + 1));
     const wins = await Promise.all(use.map(f => windowOf(host, f.path, c)));
     const frames = use.map((f, i) => ({ time: f.time * 1000, data: wins[i] }));
-    const L = frames[frames.length - 1], Ef = frames[frames.length - 1 - BACK];
+    const L = frames[frames.length - 1], Ef = frames[frames.length - 1 - back];
     const cx = WIN / 2, cy = WIN / 2, kpp = kmPerPx(lat);
 
     // ฝนที่ตำแหน่งคุณตอนนี้ (รัศมี ~3 px ≈ 3.6 กม.)
@@ -114,6 +117,7 @@
       if (d <= 3) { near++; const r = L.data[i * 4], g = L.data[i * 4 + 1], b = L.data[i * 4 + 2]; if ((r > 200 && b > 200 && g < 200) || (r > 200 && g < 120)) heavy = true; }
     }
     const rainingNow = near >= 3;
+    if (opt.onlyNow) return { rainingNow, frameTime: L.time, nearestKm: isFinite(nearestKm) ? nearestKm : null };
 
     // ทิศ/ความเร็ว + ETA
     const mL = coarse(L.data), mE = coarse(Ef.data);
@@ -122,10 +126,10 @@
     const out = { frameTime: L.time, frames, win: WIN, kmPerPx: kpp, rainingNow, heavy, nearestKm: isFinite(nearestKm) ? nearestKm : null,
       echoCells: nL, motion: null, etaAt: null, etaMin: null };
     if (nL >= 15 && nE >= 15 && dtMin > 0) {
-      const best = match(mE, mL, 14), moving = best.sx !== 0 || best.sy !== 0;
+      const best = match(mE, mL, opt.maxShift || 14), moving = best.sx !== 0 || best.sy !== 0;
       const kmCell = kpp * DS, speed = Math.hypot(best.sx, best.sy) * kmCell / dtMin * 60;   // กม./ชม.
       out.match = +best.score.toFixed(2);
-      if (best.score >= 0.3) {
+      if (best.score >= minScore) {
         const heading = Math.atan2(best.sx, -best.sy) * 180 / Math.PI;            // ทิศที่เคลื่อนไป (องศาจากเหนือ)
         out.motion = { speedKmh: Math.round(speed), toDeg: Math.round((heading + 360) % 360), from: compass(heading + 180), confidence: best.score };
         if (moving && !rainingNow) {
@@ -135,9 +139,9 @@
             if (!mL[y * M + x]) continue;
             const dx = ccx - x, dy = ccy - y, tau = (dx * vx + dy * vy) / v2;
             if (tau <= 0 || tau > 120) continue;
-            if (Math.hypot(dx - tau * vx, dy - tau * vy) <= 2) taus.push(tau);   // ผ่านเข้าใกล้จุดศูนย์กลาง ≤ ~5 กม.
+            if (Math.hypot(dx - tau * vx, dy - tau * vy) <= pass) taus.push(tau);   // ผ่านเข้าใกล้จุดศูนย์กลาง ≤ ~5 กม.
           }
-          if (taus.length >= 6) { taus.sort((a, b) => a - b); const t = taus[Math.floor(taus.length * 0.1)]; out.etaMin = Math.max(0, Math.round(t)); out.etaAt = L.time + t * 60e3; }
+          if (taus.length >= 6) { taus.sort((a, b) => a - b); const t = taus[Math.floor(taus.length * pct)]; out.etaMin = Math.max(0, Math.round(t)); out.etaAt = L.time + t * 60e3; }
         }
       }
     }
@@ -167,5 +171,19 @@
     g.fillText(mins === 0 ? 'ล่าสุด' : `-${mins} น.`, 8, 8);
   }
 
-  return { analyse, drawFrame, compass, kmPerPx, _t: { match, coarse, M, WIN } };
+  /* โอกาสที่ฝนจะเข้าเหนือตำแหน่งภายใน 40 นาที — ปรับเทียบจาก hindcast (ดู hindcast.html)
+     ตัวอย่าง: เรดาร์จริงไทย 2 ชม. 1,316 เคส / 63 เคสที่ฝนมาถึง ณ 2026-12-09 → ช่วงเวลาเดียว ตัวเลขอาจเปลี่ยนตามฤดู/สภาพอากาศ
+     เส้นทางเดาจากการเคลื่อนที่ (มี ETA): 8/11 = 73% (CI 43–90%) · ฝนใกล้ ≤16 กม.: 48/333 ≈ 14% · 16–30 กม.: ~2–4% · >30 กม.: ~1–2% */
+  const CALIB = { eta: 0.7, near: 0.14, mid: 0.03, far: 0.01 };
+  function outlook(r) {
+    if (!r || r.rainingNow) return null;
+    let p, why;
+    if (r.etaMin != null && r.etaMin <= 40) { p = CALIB.eta; why = 'กลุ่มฝนกำลังเคลื่อนเข้ามาทางคุณ'; }
+    else if (r.nearestKm != null && r.nearestKm <= 16) { p = CALIB.near; why = 'มีฝนอยู่ใกล้ ๆ แต่ยังไม่ชัดว่าจะมาทางคุณ'; }
+    else if (r.nearestKm != null && r.nearestKm <= 30) { p = CALIB.mid; why = 'ฝนอยู่ห่างพอสมควร'; }
+    else { p = CALIB.far; why = r.nearestKm == null ? 'ไม่พบฝนในรัศมีที่เรดาร์เห็น' : 'ฝนอยู่ไกล'; }
+    return { pct: Math.round(p * 100), level: p >= .5 ? 'high' : p >= .1 ? 'mid' : 'low', why };
+  }
+
+  return { analyse, drawFrame, compass, kmPerPx, outlook, _t: { match, coarse, M, WIN } };
 });

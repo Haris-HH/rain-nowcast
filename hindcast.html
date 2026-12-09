@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hindcast · ทดสอบความแม่นเรดาร์ย้อนหลัง</title>
+<style>body{font:14px/1.5 system-ui,sans-serif;max-width:860px;margin:24px auto;padding:0 16px;background:#0b1220;color:#e6eefc}
+button{padding:8px 16px;font:inherit;border-radius:8px;border:0;background:#5EE1FF;color:#06202b;cursor:pointer}
+pre{background:#111b30;padding:14px;border-radius:10px;overflow:auto;white-space:pre-wrap}.m{color:#8fa0c4}</style></head><body>
+<h1>Hindcast: เรดาร์ทายฝนถูกแค่ไหน</h1>
+<p class="m">ใช้ภาพเรดาร์จริงย้อนหลัง ~2 ชม. จาก RainViewer: ถอยเวลากลับไปทำนายจากเฟรมเก่า แล้วเทียบกับเฟรมที่ตามมาจริง (ฝนเข้าเหนือจุดภายใน 40 นาทีหรือไม่)
+กดรันหลาย ๆ ครั้งในวัน/ฤดูที่ต่างกัน แล้วเก็บผลไว้เทียบ — ตัวอย่างจากช่วงเวลาเดียวมีอคติ (เคสใกล้กันนับซ้ำ) · เฉพาะใช้งานในเครื่อง (ไม่ขึ้น Vercel)</p>
+<p><button id="go">รัน (ราว 1 นาที)</button> <span id="st" class="m"></span></p>
+<pre id="out">ยังไม่ได้รัน</pre>
+<script src="radar.js"></script>
+<script>
+const $ = id => document.getElementById(id), H = 40;
+const wil = (k, n) => { if (!n) return [0, 1]; const z = 1.96, p = k / n, d = 1 + z * z / n, c = (p + z * z / 2 / n) / d, m = z * Math.sqrt(p * (1 - p) / n + z * z / 4 / n / n) / d; return [Math.max(0, c - m), Math.min(1, c + m)]; };
+$('go').onclick = async () => {
+  $('go').disabled = true; const out = [];
+  try {
+    const cases = [], pts = [];
+    for (let la = 5.75; la <= 20.25; la += .5) for (let lo = 97.75; lo <= 105.5; lo += .5) pts.push([la, lo]);
+    let i = 0;
+    for (const [la, lo] of pts) {
+      if (++i % 20 === 0) { $('st').textContent = `สแกน ${i}/${pts.length} · เคส ${cases.length}`; await new Promise(r => setTimeout(r)); }
+      for (let k = 3; k <= 8; k++) {
+        let a; try { a = await Radar.analyse(la, lo, { asOf: k, onlyNow: true }); } catch { continue; }
+        if (a.rainingNow || a.nearestKm == null || a.nearestKm > 70) continue;
+        let arrive = null;
+        for (let j = k + 1; j <= Math.min(k + 6, 12); j++) { const b = await Radar.analyse(la, lo, { asOf: j, onlyNow: true }); if (b.rainingNow) { arrive = (j - k) * 10; break; } }
+        const full = await Radar.analyse(la, lo, { asOf: k });
+        cases.push({ near: a.nearestKm, eta: full.etaMin, t: arrive != null && arrive <= H, arrive, lead: full.etaMin });
+      }
+    }
+    const line = (name, sel) => { const g = cases.filter(sel), k = g.filter(r => r.t).length, n = g.length, [lo, hi] = wil(k, n);
+      return `${name.padEnd(34)} n=${String(n).padStart(5)} มาถึงจริง=${String(k).padStart(3)}  ${(100 * k / Math.max(1, n)).toFixed(0).padStart(3)}%  (95% CI ${(lo * 100).toFixed(0)}–${(hi * 100).toFixed(0)}%)`; };
+    const truth = cases.filter(c => c.t).length;
+    out.push(`รันเมื่อ ${new Date().toLocaleString('th-TH')} · เฟรมล่าสุดของเรดาร์ ${new Date(((await (await fetch('https://api.rainviewer.com/public/weather-maps.json')).json()).radar.past.at(-1).time) * 1000).toLocaleString('th-TH')}`);
+    out.push(`เคสทั้งหมด ${cases.length} · ฝนมาถึงภายใน ${H} นาที ${truth} เคส (${(100 * truth / Math.max(1, cases.length)).toFixed(1)}%)`, '');
+    out.push('— โอกาส (%) ที่ฝนเข้าเหนือจุดใน 40 นาที แยกตามสัญญาณ — (ใช้ปรับค่า CALIB ใน radar.js)');
+    out.push(line('เรดาร์เดาเส้นทางเจอ (ETA ≤ 40 นาที)', r => r.eta != null && r.eta <= H));
+    out.push(line('ไม่มี ETA · ฝนใกล้สุด ≤ 16 กม.', r => (r.eta == null || r.eta > H) && r.near <= 16));
+    out.push(line('ไม่มี ETA · ฝนใกล้สุด 16–30 กม.', r => (r.eta == null || r.eta > H) && r.near > 16 && r.near <= 30));
+    out.push(line('ไม่มี ETA · ฝนใกล้สุด > 30 กม.', r => (r.eta == null || r.eta > H) && r.near > 30));
+    const hit = cases.filter(r => r.t && r.eta != null && r.eta <= H);
+    if (hit.length) { const e = hit.map(r => r.eta - r.arrive); out.push('', `ความคลาดของ ETA ในเคสที่ทายถูก: เฉลี่ยสัมบูรณ์ ${(e.reduce((a, b) => a + Math.abs(b), 0) / e.length).toFixed(1)} นาที · ค่าเอนเอียง ${(e.reduce((a, b) => a + b, 0) / e.length).toFixed(1)} นาที (n=${e.length}; ความละเอียดเฟรม 10 นาที)`); }
+    out.push('', 'ผล ณ 2026-12-09 (อ้างอิง): ETA 73% (CI 43–90, n=11) · ≤16กม. ~14% · 16–30กม. ~2–4% · >30กม. ~1–2%');
+  } catch (e) { out.push('ผิดพลาด: ' + e.message); }
+  $('out').textContent = out.join('\n'); $('st').textContent = 'เสร็จแล้ว'; $('go').disabled = false;
+};
+</script></body></html>

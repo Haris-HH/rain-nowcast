@@ -140,3 +140,7 @@ dialog{margin:auto}
   box-shadow:0 0 0 6px color-mix(in srgb,var(--accent) 8%,transparent),0 12px 40px -12px rgba(0,0,0,.5)}
 .radar-line{margin-top:12px;line-height:1.5;font-size:.95rem;text-align:center}
 #radarCard .foot a{color:var(--accent)}
+.radar-prob{margin:10px auto 0;width:fit-content;max-width:100%;padding:6px 12px;border-radius:999px;font-size:.85rem;text-align:center;
+  background:color-mix(in srgb,var(--accent) 12%,transparent);border:1px solid color-mix(in srgb,var(--accent) 35%,transparent)}
+.radar-prob[data-level="mid"]{border-color:var(--warn);background:color-mix(in srgb,var(--warn) 14%,transparent)}
+.radar-prob[data-level="high"]{border-color:var(--warn);background:color-mix(in srgb,var(--warn) 28%,transparent);font-weight:600}

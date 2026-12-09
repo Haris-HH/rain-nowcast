@@ -148,7 +148,7 @@ function fuse(a) {
   if (!rd) return a;
   if (rd.rainingNow && a.mode !== 'rain')
     return { mode: 'rain', mm: 0, until: null, radarOnly: true };
-  if (rd.etaAt && rd.etaMin <= 90 && (a.mode === 'clear' || (a.mode === 'later' && rd.etaAt < a.at - 20 * 60e3)))
+  if (rd.etaAt && rd.etaMin <= 40 && (a.mode === 'clear' || (a.mode === 'later' && rd.etaAt < a.at - 20 * 60e3)))
     return { mode: rd.etaMin <= 30 ? 'soon' : 'later', at: rd.etaAt, mm: a.mm || 0, note: 'เรดาร์เห็นกลุ่มฝนเคลื่อนเข้ามา' };
   if (a.mode === 'rain' && !rd.rainingNow && (rd.nearestKm == null || rd.nearestKm > 30))
     return Object.assign({}, a, { note: 'เรดาร์ยังไม่เห็นฝนใกล้คุณ (แบบจำลองอาจเกินจริง หรืออยู่นอกเขตเรดาร์)' });
@@ -177,6 +177,9 @@ function renderRadar() {
   else if (rd.nearestKm != null) msg = `ยังไม่มีฝนเหนือคุณ · ฝนใกล้สุด ~${Math.round(rd.nearestKm)} กม. (ประเมินทิศทางไม่ได้)`;
   else msg = 'ไม่พบฝนในรัศมี ~75 กม. (หรืออยู่นอกเขตครอบคลุมของเรดาร์)';
   line.textContent = msg;
+  const o = Radar.outlook(rd), pe = $('radarProb');
+  pe.hidden = !o;
+  if (o) { pe.dataset.level = o.level; pe.textContent = `โอกาสฝนเข้าเหนือคุณใน 40 นาที ≈ ${o.pct}% · ${o.why}`; }
   const still = matchMedia('(prefers-reduced-motion:reduce)').matches, last = rd.frames.length - 1;
   if (still) { Radar.drawFrame(cv, rd, last, null); return; }
   let i = 0, t0 = performance.now();
