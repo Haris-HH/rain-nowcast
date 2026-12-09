@@ -44,14 +44,15 @@ function dataset(records) {
 }
 
 const sig = z => 1 / (1 + Math.exp(-z));
-const vec = r => [1, Math.log(r.near + 1), r.c15 * 4, r.c30 * 4, r.c60 * 4];
+let USE_F = false;   // ใส่ฟีเจอร์พยากรณ์ (fm/fs) ด้วยหรือไม่
+const vec = r => { const x = [1, Math.log(r.near + 1), r.c15 * 4, r.c30 * 4, r.c60 * 4]; if (USE_F) x.push(Math.min(r.fm, 5), Math.min(r.fs, 10) / 2); return x; };
 const dot = (x, w) => x.reduce((a, b, j) => a + b * w[j], 0);
 function fit(rows, lam = 5, it = 1500, lr = 0.3) {
-  const X = rows.map(vec), w = new Array(5).fill(0);
+  const X = rows.map(vec), D = X[0].length, w = new Array(D).fill(0);
   for (let t = 0; t < it; t++) {
-    const g = new Array(5).fill(0);
-    for (let i = 0; i < rows.length; i++) { const e = sig(dot(X[i], w)) - rows[i].y; for (let j = 0; j < 5; j++) g[j] += e * X[i][j]; }
-    for (let j = 0; j < 5; j++) w[j] -= lr * (g[j] / rows.length + (j ? lam * w[j] / rows.length : 0));
+    const g = new Array(D).fill(0);
+    for (let i = 0; i < rows.length; i++) { const e = sig(dot(X[i], w)) - rows[i].y; for (let j = 0; j < D; j++) g[j] += e * X[i][j]; }
+    for (let j = 0; j < D; j++) w[j] -= lr * (g[j] / rows.length + (j ? lam * w[j] / rows.length : 0));
   }
   return w;
 }
@@ -90,6 +91,24 @@ const cur = r => Radar.outlook({ nearestKm: r.near, etaMin: null, feat: { c15: r
     const g = oof.filter(x => x[0] >= lo && x[0] < hi); if (!g.length) continue;
     console.log(`  ทำนาย ${(lo * 100).toFixed(0)}–${Math.min(100, hi * 100).toFixed(0)}%  n=${String(g.length).padStart(5)}  เกิดจริง ${(100 * g.reduce((s, x) => s + x[1], 0) / g.length).toFixed(0)}%`);
   }
+  // พยากรณ์ Open-Meteo: วัดเอง + โมเดลรวม (ทดสอบข้ามภูมิภาคแบบเดียวกัน)
+  const wf = rows.filter(r => r.fm != null);
+  if (wf.length >= 50 && wf.filter(r => r.y).length >= +arg('--gate', 10)) {
+    const FA = [], RA = [], BA = [];
+    for (const [a, b] of splits) {
+      const tr = wf.filter(a), te = wf.filter(b), ys = te.map(r => r.y);
+      if (tr.filter(r => r.y).length < 5 || te.filter(r => r.y).length < 3) continue;
+      FA.push(auc(te.map(r => r.fm + r.fs / 10), ys));
+      USE_F = false; const w0 = fit(tr); RA.push(auc(te.map(r => sig(dot(vec(r), w0))), ys));
+      USE_F = true; const w1 = fit(tr); BA.push(auc(te.map(r => sig(dot(vec(r), w1))), ys));
+      USE_F = false;
+    }
+    console.log(`\nเทียบแหล่งข้อมูล (เคสที่มีพยากรณ์ ${wf.length}, ${FA.length} การแบ่ง):  AUC`);
+    console.log(`  พยากรณ์ Open-Meteo อย่างเดียว  ${m(FA)}`);
+    console.log(`  เรดาร์อย่างเดียว              ${m(RA)}`);
+    console.log(`  เรดาร์ + พยากรณ์ (โมเดลรวม)   ${m(BA)}`);
+  } else console.log('\n(ยังไม่มีข้อมูลพยากรณ์พอจะเทียบ — เริ่มเก็บคู่กับเรดาร์แล้ว รอสะสมเพิ่ม)');
+  USE_F = false;
   const w = fit(rows).map(x => +x.toFixed(3));
   console.log(`\nW ที่ฟิตจากข้อมูลทั้งหมด: [${w.join(', ')}]`);
   const better = parseFloat(m(A)) > parseFloat(m(C)) + 0.005;

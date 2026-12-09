@@ -14,3 +14,4 @@ widgets-native/android/local.properties
 
 # ไฟล์ทดสอบ replay ของ refit
 scripts/.replay-log.jsonl
+scripts/.replay-log-fc.jsonl
