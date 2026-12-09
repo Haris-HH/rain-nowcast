@@ -19,7 +19,7 @@ import kotlin.concurrent.thread
 
 /** ตั้งค่า: เปลี่ยนเป็นโดเมนที่ deploy serve.js ไว้ (ต้องเป็น https) */
 object Config {
-    const val BASE_URL = "https://YOUR-DOMAIN.example"
+    const val BASE_URL = "https://rain-nowcast.vercel.app"
     const val DEFAULT_LAT = 13.756
     const val DEFAULT_LON = 100.502
     const val PREFS = "rainnow"           // แอปหลักเขียน lat/lon ลงที่นี่เพื่อให้ widget ตามตำแหน่งผู้ใช้
@@ -28,10 +28,15 @@ object Config {
 class RainWidgetProvider : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        // เรียกเครือข่ายนอก main thread
+        // เรียกเครือข่ายนอก main thread · goAsync กันระบบฆ่า process ก่อนโหลดเสร็จ
+        val pending = goAsync()
         thread {
-            val data = runCatching { fetch(context) }.getOrNull()
-            ids.forEach { manager.updateAppWidget(it, build(context, data)) }
+            try {
+                val data = runCatching { fetch(context) }.getOrNull()
+                ids.forEach { manager.updateAppWidget(it, build(context, data)) }
+            } finally {
+                pending.finish()
+            }
         }
     }
 

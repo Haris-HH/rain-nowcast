@@ -5,3 +5,9 @@ subs.json
 .env*
 
 .vercel
+
+# Android build output
+widgets-native/android/.gradle
+widgets-native/android/build
+widgets-native/android/app/build
+widgets-native/android/local.properties
