@@ -6,3 +6,6 @@ serve.js
 .claude
 widgets-native
 DEPLOY.md
+.env*
+scripts
+.github

@@ -1,0 +1,23 @@
+# เรียก /api/cron ทุก 5 นาที เพื่อตรวจฝน/ภัยพิบัติแล้วส่ง Push (Vercel Hobby ทำ cron ถี่ขนาดนี้ไม่ได้)
+# ตั้ง Secrets ที่ GitHub: APP_URL (เช่น https://rain-nowcast.vercel.app) และ CRON_SECRET
+name: push-cron
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+concurrency:
+  group: push-cron
+  cancel-in-progress: true
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Call /api/cron
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          test -n "$APP_URL" -a -n "$CRON_SECRET" || { echo "APP_URL / CRON_SECRET not set"; exit 1; }
+          curl --fail --silent --show-error --max-time 60 \
+            -H "Authorization: Bearer $CRON_SECRET" "$APP_URL/api/cron"

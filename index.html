@@ -63,6 +63,7 @@
 
   <footer>
     <button id="notifyBtn" class="chip" data-ico="bell">แจ้งเตือนก่อนฝนตก</button>
+    <button id="testPushBtn" class="chip" data-ico="bell" hidden>ทดสอบแจ้งเตือน</button>
     <button id="alertCfgBtn" class="chip" data-ico="sliders">ตั้งค่าแจ้งเตือน</button>
     <button id="refreshBtn" class="chip" data-ico="refresh">รีเฟรช</button>
     <button id="installBtn" class="chip" data-ico="download" hidden>ติดตั้งแอป</button>
@@ -87,7 +88,7 @@
 <dialog id="alertDlg">
   <form method="dialog">
     <h3>เลือกสิ่งที่ต้องการให้แจ้งเตือน</h3>
-    <label class="opt"><input type="checkbox" id="oRain" checked><span><b>ฝนจะตก</b><small>ก่อนฝนตกประมาณ 15 นาที</small></span></label>
+    <label class="opt"><input type="checkbox" id="oRain" checked><span><b>ฝนจะตก</b><small>ก่อนฝนตกประมาณ 15–20 นาที</small></span></label>
     <label class="opt"><input type="checkbox" id="oPm" checked><span><b>PM2.5</b><small>เมื่อเกิน 37.5 µg/m³ (เริ่มมีผลต่อสุขภาพ)</small></span></label>
     <label class="opt"><input type="checkbox" id="oQuake" checked><span><b>แผ่นดินไหว</b><small>ใกล้คุณ หรือขนาดใหญ่ในภูมิภาค</small></span></label>
     <label class="opt"><input type="checkbox" id="oFlood" checked><span><b>น้ำท่วม / ฝนตกหนัก</b><small>ระดับเตือนภัยขึ้นไป</small></span></label>

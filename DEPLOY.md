@@ -15,28 +15,30 @@ npx vercel          # ครั้งแรก: ตอบคำถามตั�
 npx vercel --prod
 ```
 
-## 2) เปิดใช้ Push (ไม่ทำก็ได้ แอปจะแจ้งเตือนได้เฉพาะตอนเปิดไว้)
-1. สร้างคีย์ใหม่ (อย่าใช้ `vapid.json` ในเครื่อง และห้าม commit):
+## 2) เปิดใช้ Push ให้ได้รับแจ้งเตือนแม้ปิดแอป (ทำครั้งเดียว)
+ภาพรวม: เครื่องผู้ใช้สมัครรับ Push → เก็บใน Upstash → GitHub Actions เรียก `/api/cron` ทุก 5 นาที → เซิร์ฟเวอร์ตรวจฝน/ภัยพิบัติแล้วส่ง Push เข้าเครื่อง (เครื่องรับได้แม้ปิดแอปและปิดเบราว์เซอร์)
+
+1. **สร้างค่าลับ**
    ```powershell
-   node -e "console.log(require('web-push').generateVAPIDKeys())"
+   node scripts/gen-vapid.js
    ```
-2. Vercel → Project → Storage / Marketplace → เพิ่ม **Upstash Redis** (ตัวแปร `UPSTASH_REDIS_REST_*` หรือ `KV_REST_API_*` จะถูกตั้งให้เอง)
-3. Project → Settings → Environment Variables:
+   ได้ไฟล์ `.env.push` (อยู่ใน .gitignore) `VAPID_SUBJECT` ตั้งเป็น URL เว็บไว้แล้ว (เป็นช่องติดต่อสำหรับผู้ให้บริการ Push ไม่ใช่อีเมลแจ้งเตือน ไม่ต้องใช้อีเมล) แก้เฉพาะเมื่อโดเมนต่างจากนี้
+2. **Upstash Redis**: Vercel → Project → Storage / Marketplace → เพิ่ม Upstash Redis (ตัวแปร `UPSTASH_REDIS_REST_*` หรือ `KV_REST_API_*` ถูกตั้งให้เอง)
+3. **Vercel env**: Project → Settings → Environment Variables → ใส่ 4 ค่าจาก `.env.push` (`VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `CRON_SECRET`) ให้ครบทุก environment แล้ว Redeploy
+4. **GitHub Secrets**: repo → Settings → Secrets and variables → Actions → New repository secret
+   - `APP_URL` = `https://rain-nowcast.vercel.app` (ไม่มี / ท้าย)
+   - `CRON_SECRET` = ค่าเดียวกับในข้อ 3
+5. repo → Actions → **push-cron** → Run workflow เพื่อลองครั้งแรก ต้องผ่าน (สีเขียว)
 
-   | ชื่อ | ค่า |
-   |---|---|
-   | `VAPID_PUBLIC_KEY` | publicKey จากข้อ 1 |
-   | `VAPID_PRIVATE_KEY` | privateKey จากข้อ 1 (ความลับ) |
-   | `VAPID_SUBJECT` | `mailto:อีเมลของคุณ` |
-   | `CRON_SECRET` | สตริงสุ่มยาว ๆ |
-4. Redeploy: `npx vercel --prod`
+ตรวจว่าพร้อม: `https://<โดเมน>/api/vapid` ต้องได้ `{"key":"..."}` (ไม่ใช่ 503)
 
-## 3) ตั้งตัวเรียก cron (จำเป็นสำหรับ Push)
-เรียก `GET https://<โดเมน>/api/cron` ทุก **5 นาที** พร้อม header `Authorization: Bearer <CRON_SECRET>`
-- แพลน **Hobby ของ Vercel รัน cron ได้วันละครั้งเท่านั้น** จึงไม่พอสำหรับเตือนฝน → ใช้ตัวเรียกภายนอกฟรี เช่น cron-job.org
-- แพลน Pro: เพิ่มใน `vercel.json` → `"crons": [{ "path": "/api/cron", "schedule": "*/5 * * * *" }]` (Vercel ส่ง `CRON_SECRET` ให้เอง)
+ข้อจำกัดของ GitHub Actions cron: ขั้นต่ำ 5 นาที และอาจช้าได้ 5–15 นาทีช่วงคนใช้เยอะ จึงตั้งให้แจ้งล่วงหน้า ~20 นาที · repo ที่ไม่มีการอัปเดต 60 วันจะถูกปิด schedule อัตโนมัติ (กด enable ใหม่ได้) · ถ้าต้องการความแม่นกว่านี้ ใช้ Vercel Pro (`crons` ใน vercel.json) หรือ cron-job.org เรียก `/api/cron` พร้อม header `Authorization: Bearer <CRON_SECRET>`
 
-ตรวจว่าใช้ได้: `/api/cron` ไม่มี header → 401 · มี header ถูกต้อง → `{"subs":N,"sent":N,"removed":N}`
+## 3) เปิดแจ้งเตือนบนอุปกรณ์
+- **iPhone (iOS 16.4+)**: เปิดเว็บใน Safari → ปุ่มแชร์ → **เพิ่มไปยังหน้าจอโฮม** → เปิดจากไอคอนบนหน้าจอโฮม → กด **แจ้งเตือนก่อนฝนตก** → อนุญาต (Push บน iPhone ทำงานได้เฉพาะแบบนี้ ไม่ทำงานในแท็บเบราว์เซอร์)
+- **Android / คอมพิวเตอร์**: เปิดเว็บใน Chrome/Edge → กดปุ่มแจ้งเตือน → อนุญาต
+- กด **ทดสอบแจ้งเตือน** (ขึ้นเมื่อเปิดสำเร็จ) แล้วล็อกหน้าจอ/ปิดแอป ควรเห็นการแจ้งเตือนภายในไม่กี่วินาที
+- ถ้าเซิร์ฟเวอร์ยังตั้งค่าไม่เสร็จ ปุ่มจะบอกว่า "แจ้งเตือนได้เฉพาะตอนเปิดแอปไว้" แทนที่จะแสดงว่าเปิดใช้งานสำเร็จ
 
 ## 4) widget เนทีฟ
 แก้ `BASE_URL` ใน `widgets-native/` เป็นโดเมน Vercel — ดู `widgets-native/README.md`

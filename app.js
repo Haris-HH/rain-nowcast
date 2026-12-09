@@ -244,21 +244,32 @@ function maybeNotify(left) {                    // สำรอง: ตอนเ
   notified = Date.now();
   swReg().then(r => r && r.showNotification('ฝนจะตกใน ' + fmtThai(left), { body: loc.name, icon: 'icon-192.png', tag: 'rain' }));
 }
-async function syncPush() {                      // ส่งตำแหน่งล่าสุดให้เซิร์ฟเวอร์ตรวจฝนให้
-  if (pushMode !== 'push') return;
-  const sub = await (await swReg()).pushManager.getSubscription(); if (!sub) return;
-  fetch('/api/subscribe', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ sub, lat: loc.lat, lon: loc.lon, name: loc.name, prefs: getPrefs() }) }).catch(() => {});
-}
-async function enableNotify() {
-  if (!('Notification' in window)) return note('เบราว์เซอร์นี้ไม่รองรับการแจ้งเตือน');
-  const p = await Notification.requestPermission();
-  if (p !== 'granted') { localStorage.setItem('notify', '0'); updateNotifyUI(); return note('การแจ้งเตือนถูกปิดกั้น เปิดได้ที่การตั้งค่าไซต์ของเบราว์เซอร์'); }
+async function syncPush() {                      // ส่งตำแหน่งล่าสุดให้เซิร์ฟเวอร์ตรวจฝนให้ — คืน true เมื่อเซิร์ฟเวอร์รับแล้วเท่านั้น
+  if (pushMode !== 'push') return false;
   try {
-    const reg = await swReg(), { key } = await fetch('/api/vapid').then(r => r.json());
-    const sub = await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(key) });
-    pushMode = 'push'; await syncPush(); localStorage.setItem('notify', '1');
-  } catch (e) { pushMode = 'local'; localStorage.setItem('notify', '1'); }
+    const sub = await (await swReg()).pushManager.getSubscription(); if (!sub) return false;
+    const r = await fetch('/api/subscribe', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sub, lat: loc.lat, lon: loc.lon, name: loc.name, prefs: getPrefs() }) });
+    return r.ok;
+  } catch { return false; }
+}
+const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+async function enableNotify() {
+  // iPhone รับ Push ได้เมื่อติดตั้งเป็นแอปบนหน้าจอโฮมแล้วเท่านั้น (iOS 16.4+)
+  if (/iPhone|iPad|iPod/.test(navigator.userAgent) && !standalone())
+    return note('บน iPhone ต้องเพิ่มแอปไปที่หน้าจอโฮมก่อน: กดปุ่มแชร์ › เพิ่มไปยังหน้าจอโฮม แล้วเปิดจากไอคอนนั้น จึงจะกดเปิดแจ้งเตือนได้');
+  if (!('Notification' in window) || !('PushManager' in window)) return note('เบราว์เซอร์นี้ไม่รองรับการแจ้งเตือนแบบ Push');
+  const p = await Notification.requestPermission();
+  if (p !== 'granted') { localStorage.setItem('notify', '0'); updateNotifyUI(); return note('การแจ้งเตือนถูกปิดกั้น เปิดได้ที่การตั้งค่าของเครื่อง/เบราว์เซอร์'); }
+  try {
+    const reg = await swReg(), r = await fetch('/api/vapid');
+    if (!r.ok) throw new Error('server not configured');
+    const { key } = await r.json();
+    await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(key) });
+    pushMode = 'push';
+    if (!await syncPush()) throw new Error('server rejected');
+  } catch (e) { pushMode = 'local'; }
+  localStorage.setItem('notify', '1');
   updateNotifyUI();
 }
 async function disableNotify() {
@@ -272,7 +283,8 @@ function updateNotifyUI() {
   const on = pushMode !== 'off';
   $('notifyBtn').innerHTML = ico(on ? 'bell' : 'bellOff', 17) + (on ? 'แจ้งเตือนฝน: เปิด' : 'แจ้งเตือนก่อนฝนตก');
   $('notifyBtn').setAttribute('aria-pressed', on);
-  note(pushMode === 'push' ? 'แจ้งเตือนฝนและภัยพิบัติที่เลือกไว้ แม้ปิดแอปอยู่' : pushMode === 'local' ? 'แจ้งเตือนได้เฉพาะตอนเปิดแอปไว้ (ยังไม่เชื่อมเซิร์ฟเวอร์ Push)' : '');
+  $('testPushBtn').hidden = pushMode !== 'push';
+  note(pushMode === 'push' ? 'แจ้งเตือนฝนและภัยพิบัติที่เลือกไว้ แม้ปิดแอปอยู่' : pushMode === 'local' ? 'ยังเชื่อมเซิร์ฟเวอร์ Push ไม่ได้ จึงแจ้งเตือนได้เฉพาะตอนเปิดแอปไว้' : '');
 }
 $('notifyBtn').onclick = () => pushMode === 'off' ? enableNotify() : disableNotify();
 async function initNotify() {
@@ -280,6 +292,17 @@ async function initNotify() {
   try { const sub = await (await swReg()).pushManager.getSubscription(); pushMode = sub ? 'push' : 'local'; if (sub) syncPush(); } catch { pushMode = 'local'; }
   updateNotifyUI();
 }
+$('testPushBtn').onclick = async () => {
+  try {
+    const sub = await (await swReg()).pushManager.getSubscription();
+    if (!sub) return note('ยังไม่ได้สมัครรับ Push — กดปิดแล้วเปิดแจ้งเตือนใหม่');
+    note('กำลังส่ง…');
+    const r = await fetch('/api/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ endpoint: sub.endpoint }) });
+    note(r.ok ? 'ส่งแล้ว — ลองล็อกหน้าจอหรือปิดแอป แล้วรอสักครู่ จะเห็นการแจ้งเตือน'
+      : r.status === 404 ? 'เซิร์ฟเวอร์ยังไม่มีข้อมูลของเครื่องนี้ — กดปิดแล้วเปิดแจ้งเตือนใหม่'
+      : r.status === 429 ? 'ส่งถี่เกินไป รอสักครู่แล้วลองใหม่' : r.status === 410 ? 'การสมัครหมดอายุ — กดปิดแล้วเปิดแจ้งเตือนใหม่' : 'ส่งไม่สำเร็จ ลองใหม่อีกครั้ง');
+  } catch { note('ส่งไม่สำเร็จ ตรวจอินเทอร์เน็ตแล้วลองใหม่'); }
+};
 $('refreshBtn').onclick = load;
 
 /* ---------- location ---------- */

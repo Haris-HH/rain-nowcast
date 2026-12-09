@@ -15,7 +15,7 @@ async function send(s, title, text, tag) {
   catch (e) { return e.statusCode === 404 || e.statusCode === 410 ? 'gone' : 'fail'; }
 }
 
-const WET = Core.RAIN_MM, WINDOW = 15 * 60e3, RAIN_COOLDOWN = 45 * 60e3;
+const WET = Core.RAIN_MM, WINDOW = 20 * 60e3, RAIN_COOLDOWN = 45 * 60e3;
 async function evalRain(s, now = Date.now()) {
   if (s.prefs && s.prefs.rain === false) return null;
   const u = `https://api.open-meteo.com/v1/forecast?latitude=${s.lat}&longitude=${s.lon}&timeformat=unixtime&minutely_15=precipitation&forecast_minutely_15=8&past_minutely_15=1&current=precipitation`;
