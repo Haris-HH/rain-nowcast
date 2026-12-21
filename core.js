@@ -4,7 +4,8 @@
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.Core = factory();
 })(typeof self !== 'undefined' ? self : this, function () {
-  // เกณฑ์ "ฝนตก" = 0.3 มม./15 นาที (≈1.2 มม./ชม. ฝนเบาขึ้นไป) · ต่ำกว่านี้ถือเป็นละอองฝน ไม่นับเป็นฝนตก
+  // RAIN_MM = เกณฑ์ "ฝนตกชัดเจน" 0.3 มม./15 นาที (≈1.2 มม./ชม.) ใช้ตัดสิน "ฝนกำลังจะตก" และการแจ้งเตือน (กันเตือนผิดจากละอองฝน)
+  // DRIZZLE_MM = 0.05 · ถ้า "ตอนนี้" ถึงเกณฑ์นี้ ต้องบอกว่ามีฝนเบา ๆ อยู่ (light) ห้ามบอกว่าไม่มีฝน — คนเปียกฝนอยู่จริง
   const RAIN_MM = 0.3, DRIZZLE_MM = 0.05;
   const SEV = ['ปกติ', 'เฝ้าระวัง', 'เตือนภัย', 'อันตราย'];
 
@@ -19,13 +20,17 @@
       const stop = future.find(s => s.start > now && !wet(s));
       return { mode: 'rain', mm, until: stop ? stop.start : null };
     }
+    // ฝนเบา (≥0.05 แต่ <0.3) ณ ตอนนี้ + เวลาที่คาดว่าจะซาลง (ช่วงแรกที่ต่ำกว่า 0.05)
+    const mmNow = Math.max(cur ? cur.mm : 0, curPrecip || 0), light = mmNow >= DRIZZLE_MM;
+    const calm = light ? future.find(s => s.start > now && s.mm < DRIZZLE_MM) : null;
+    const lightInfo = light ? { light: true, lightMm: mmNow, lightUntil: calm ? calm.start : null } : { light: false };
     const nxt = future.find(wet);
     if (nxt) {
       const at = Math.max(nxt.start, now);
-      return { mode: at - now < 20 * 60e3 ? 'soon' : 'later', at, mm: nxt.mm };
+      return Object.assign({ mode: at - now < 20 * 60e3 ? 'soon' : 'later', at, mm: nxt.mm }, lightInfo);
     }
-    const drizzle = future.some(s => s.start < now + 60 * 60e3 && s.mm >= DRIZZLE_MM) || (curPrecip || 0) >= DRIZZLE_MM;
-    return { mode: 'clear', drizzle };
+    const drizzle = future.some(s => s.start < now + 60 * 60e3 && s.mm >= DRIZZLE_MM) || light;
+    return Object.assign({ mode: 'clear', drizzle }, lightInfo);
   }
   const slotsOf = m => m.time.map((t, i) => ({ start: t * 1000, end: t * 1000 + 900e3, mm: m.precipitation[i] || 0 }));
 
@@ -126,6 +131,11 @@
     if (n.mode === 'rain') { headline = 'ฝนกำลังตก'; eventAt = n.until; minutes = n.until ? mins(n.until) : null; sub = n.until ? `ประมาณการ: หยุดใน ~${minutes} นาที` : 'ยังไม่มีสัญญาณว่าฝนจะหยุด'; }
     else if (n.mode === 'soon' || n.mode === 'later') { eventAt = n.at; minutes = mins(n.at); headline = `ฝนอาจตกใน ~${minutes} นาที`; sub = 'ประมาณการจากแบบจำลอง เวลาคลาดได้'; }
     else { headline = 'ไม่มีฝน'; sub = n.drizzle ? 'อาจมีละอองฝนบาง ๆ' : 'ใน 7 ชั่วโมงข้างหน้า'; }
+    if (n.light && n.mode !== 'rain') {   // มีฝนเบาอยู่จริง → อย่าบอกว่าไม่มีฝน
+      const calmIn = n.lightUntil ? mins(n.lightUntil) : null;
+      headline = 'ฝนปรอยอยู่ตอนนี้';
+      sub = (calmIn != null ? `คาดว่าซาลงใน ~${calmIn} นาที` : 'ยังต่อเนื่อง') + (minutes != null ? ` · ฝนตกชัดขึ้นใน ~${minutes} นาที` : '');
+    }
     const pm = aq.status === 'fulfilled' ? aq.value.current.pm2_5 : null;
     const pml = pm != null ? pmLevel(pm) : null;
     const eq = feed.status === 'fulfilled' ? quakes(feed.value, lat, lon).top : null;

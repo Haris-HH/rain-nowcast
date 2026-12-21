@@ -67,9 +67,10 @@ const analyse = () => Core.nowcast(slots(), data.current.precipitation, Date.now
 function render() {
   const c = data.current, a = fuse(analyse());
   mode = a.mode; target = a.at || a.until || null; fusedMm = a.mm || 0; fusedNote = a.note || ''; radarOnly = !!a.radarOnly;
-  document.body.dataset.state = a.mode === 'later' ? 'clear' : a.mode;
+  fusedLight = !!a.light && a.mode !== 'rain'; fusedLightUntil = a.lightUntil || null;
+  document.body.dataset.state = fusedLight ? 'rain' : a.mode === 'later' ? 'clear' : a.mode;
   document.body.dataset.day = c.is_day;
-  intensity = a.mode === 'rain' ? Math.min(1, .35 + a.mm / 4) : a.mode === 'soon' ? .08 : 0;
+  intensity = a.mode === 'rain' ? Math.min(1, .35 + a.mm / 4) : fusedLight ? .2 : a.mode === 'soon' ? .08 : 0;
 
   $('temp').textContent = Math.round(c.temperature_2m) + '°';
   $('feels').textContent = 'รู้สึก ' + Math.round(c.apparent_temperature) + '°';
@@ -113,6 +114,18 @@ function tick() {
     c.innerHTML = t.h ? `<span>${t.h}</span><small>ชม.</small><span>${t.m}</span><small>นาที</small>`
       : `<span>${t.m}</span><small>นาที</small><span class="sec">${String(t.s).padStart(2, '0')}</span><small class="s">วิ</small>`;
   };
+  if (fusedLight) {   // ฝนเบา/ละอองฝนอยู่ตอนนี้ (เกินเกณฑ์ 0.05 มม.) — ต้องไม่บอกว่า "ไม่มีฝน"
+    const hm = t => new Date(t).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }) + ' น.';
+    showWord('ฝนปรอย'); $('eyebrow').textContent = 'ตอนนี้';
+    $('headline').textContent = 'มีฝนเบา ๆ อยู่';
+    let s = fusedLightUntil ? 'คาดว่าซาลงประมาณ ' + hm(fusedLightUntil) : 'ยังต่อเนื่องไปอีกอย่างน้อยหลายชั่วโมง';
+    if ((mode === 'soon' || mode === 'later') && target) {
+      const left = target - now; if (left <= 0) { load(); return; }
+      s += ' · ฝนตกชัดขึ้นประมาณ ' + hm(target) + ' (อีก ' + fmtThai(left) + ')'; maybeNotify(left);
+    }
+    $('sub').textContent = s;
+    return;
+  }
   if (mode === 'rain') {
     set('ตอนนี้', 'ฝนกำลังตก', '');
     const mm = fusedMm;
@@ -142,7 +155,7 @@ function tick() {
   if (mode === 'rain' && fusedNote) $('sub').textContent += ' · ' + fusedNote;
 }
 /* ---------- radar: ตรวจยืนยัน/เสริมแบบจำลอง ---------- */
-let rd = null, fusedMm = 0, fusedNote = '', radarOnly = false;
+let rd = null, fusedMm = 0, fusedNote = '', radarOnly = false, fusedLight = false, fusedLightUntil = null;
 // กฎรวมผล (ตั้งใจให้เรียบง่าย): เรดาร์ "เห็นฝนที่ตัวคุณ" ชนะแบบจำลอง · เรดาร์เห็นกลุ่มฝนกำลังเข้าใกล้ + แบบจำลองว่าแห้ง → เตือนเร็วขึ้น
 function fuse(a) {
   if (!rd) return a;
